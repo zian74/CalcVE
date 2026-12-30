@@ -134,19 +134,22 @@ function simulerTrajet(o, conso) {
   if (o.dcMax > 0) {
     borneRoute = { ...o, typeBorne: "DC", puisBorne: o.typeBorne === "DC" ? o.puisBorne : 150 };
   }
-  let reste = o.distTrajet, soc = o.socInitial, arrets = 0, tCharge = 0;
-  while (reste > 0.01 && arrets < 60) {
+  let reste = o.distTrajet, soc = o.socInitial, arrets = 0, tCharge = 0, km = 0;
+  const arretsKm = [];
+  while (reste > 1e-6 && arrets < 500) {
     const dMax = distanceJusqua(soc, o.capaUtile, conso);
-    if (dMax >= reste) { reste = 0; break; }
+    if (dMax >= reste - 1e-6) { reste = 0; break; } // tolérance epsilon : évite un arrêt fantôme à l'arrivée
+    km += dMax;
     reste -= dMax;
     const socCible = Math.min(80, 10 + reste * conso / 100 / o.capaUtile * 100);
     const leg = calculCharge(borneRoute, 10, Math.max(socCible, 10.5));
     if (leg) tCharge += leg.t;
     arrets++;
+    arretsKm.push(Math.round(km));
     soc = Math.max(10, Math.min(80, socCible));
   }
   const tRoute = o.distTrajet / clamp(o.vitesse, 30, 200);
-  return { arrets, tCharge, tRoute, tTotal: tRoute + tCharge };
+  return { arrets, tCharge, tRoute, tTotal: tRoute + tCharge, arretsKm };
 }
 
 function nomScenario(s) {
@@ -367,8 +370,9 @@ function compute() {
   const sim = simulerTrajet(o, conso);
   $("resTrajet").textContent = (sim.arrets === 0 ? "aucun arrêt" : sim.arrets + " arrêt" + (sim.arrets > 1 ? "s" : "")) +
     " · " + fmtHeure(sim.tTotal);
-  $("resTrajetDetail").textContent = "Temps de route : " + fmtHeure(sim.tRoute) +
-    " + recharges DC en route : " + fmtHeure(sim.tCharge) +
+  const posArrets = sim.arretsKm.length ? " · arrêts à ~" + sim.arretsKm.join(", ") + " km" : "";
+  $("resTrajetDetail").textContent = "Départ à " + o.socInitial + " %, arrivée avec 10 % de réserve. Temps de route : " +
+    fmtHeure(sim.tRoute) + " + recharges DC en route : " + fmtHeure(sim.tCharge) + posArrets +
     " (10→80 %, dernier arrêt ajusté au trajet restant)";
 
   const dCycles = {
